@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>41101145/41101125/41101136反彈球遊戲</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: Arial, sans-serif;
+            flex-direction: column;
+            gap: 20px;
+        }
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.3);
+        }
+        canvas {
+            background: #1a1a2e;
+            display: block;
+            border: 3px solid #fff;
+        }
+        #info {
+            color: white;
+            text-align: center;
+            font-size: 18px;
+            background: rgba(0,0,0,0.3);
+            padding: 15px 30px;
+            border-radius: 10px;
+        }
+        #controls {
+            color: white;
+            text-align: center;
+            background: rgba(0,0,0,0.3);
+            padding: 20px;
+            border-radius: 10px;
+            max-width: 600px;
+        }
+        #controls h3 {
+            margin-bottom: 10px;
+        }
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+        }
+        #gameOver h2 {
+            margin-bottom: 20px;
+            font-size: 32px;
+        }
+        #gameOver button {
+            background: #667eea;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            font-size: 18px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-top: 20px;
+        }
+        #gameOver button:hover {
+            background: #764ba2;
+        }
+    </style>
+</head>
+<body>
+    <div id="info">
+        <div>分數: <span id="score">0</span> | 最高分: <span id="highScore">0</span></div>
+    </div>
+    
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div id="gameOver">
+            <h2>遊戲結束！</h2>
+            <p>最終分數: <span id="finalScore">0</span></p>
+            <button onclick="restartGame()">重新開始</button>
+        </div>
+    </div>
+
+    <div id="controls">
+        <h2>41101145/41101125/41101136反彈球遊戲</h2>
+        <h3>🎮 操作說明</h3>
+        <p>🕹️ <strong>搖桿操作：</strong>連接遊戲搖桿後，使用左搖桿左右移動擋板</p>
+        <p>⌨️ <strong>鍵盤操作：</strong>按 ← 左箭頭或 → 右箭頭鍵移動擋板</p>
+        <p>🎯 不要讓球掉落，每次反彈得 1 分！</p>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const highScoreEl = document.getElementById('highScore');
+        const gameOverEl = document.getElementById('gameOver');
+        const finalScoreEl = document.getElementById('finalScore');
+
+        let score = 0;
+        let highScore = 0;
+        let gameRunning = true;
+
+        // 擋板
+        const paddle = {
+            x: canvas.width / 2 - 60,
+            y: canvas.height - 30,
+            width: 120,
+            height: 15,
+            speed: 8,
+            dx: 0
+        };
+
+        // 球
+        const ball = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 8,
+            speed: 5,
+            dx: 5,
+            dy: -5
+        };
+
+        // 搖桿狀態
+        let gamepadIndex = null;
+        let keys = {};
+
+        // 監聽鍵盤事件
+        document.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+        });
+
+        document.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // 監聽搖桿連接
+        window.addEventListener('gamepadconnected', (e) => {
+            gamepadIndex = e.gamepad.index;
+            console.log('搖桿已連接:', e.gamepad.id);
+        });
+
+        window.addEventListener('gamepaddisconnected', (e) => {
+            gamepadIndex = null;
+            console.log('搖桿已斷開');
+        });
+
+        // 繪製擋板
+        function drawPaddle() {
+            ctx.fillStyle = '#00ff88';
+            ctx.fillRect(paddle.x, paddle.y, paddle.width, paddle.height);
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(paddle.x, paddle.y, paddle.width, paddle.height);
+        }
+
+        // 繪製球
+        function drawBall() {
+            ctx.beginPath();
+            ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#ff6b6b';
+            ctx.fill();
+            ctx.strokeStyle = '#fff';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.closePath();
+        }
+
+        // 更新擋板位置
+        function updatePaddle() {
+            paddle.dx = 0;
+
+            // 檢查搖桿輸入
+            if (gamepadIndex !== null) {
+                const gamepad = navigator.getGamepads()[gamepadIndex];
+                if (gamepad) {
+                    const axisX = gamepad.axes[0]; // 左搖桿 X 軸
+                    if (Math.abs(axisX) > 0.1) {
+                        paddle.dx = axisX * paddle.speed;
+                    }
+                }
+            }
+
+            // 檢查鍵盤輸入（如果沒有搖桿輸入）
+            if (paddle.dx === 0) {
+                if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                    paddle.dx = -paddle.speed;
+                }
+                if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                    paddle.dx = paddle.speed;
+                }
+            }
+
+            paddle.x += paddle.dx;
+
+            // 邊界檢測
+            if (paddle.x < 0) paddle.x = 0;
+            if (paddle.x + paddle.width > canvas.width) {
+                paddle.x = canvas.width - paddle.width;
+            }
+        }
+
+        // 更新球位置
+        function updateBall() {
+            ball.x += ball.dx;
+            ball.y += ball.dy;
+
+            // 牆壁碰撞
+            if (ball.x + ball.radius > canvas.width || ball.x - ball.radius < 0) {
+                ball.dx *= -1;
+            }
+            if (ball.y - ball.radius < 0) {
+                ball.dy *= -1;
+            }
+
+            // 擋板碰撞
+            if (ball.y + ball.radius > paddle.y &&
+                ball.x > paddle.x &&
+                ball.x < paddle.x + paddle.width &&
+                ball.dy > 0) {
+                
+                // 根據擊球位置改變角度
+                const hitPos = (ball.x - paddle.x) / paddle.width;
+                ball.dx = (hitPos - 0.5) * 10;
+                ball.dy *= -1;
+                
+                score++;
+                scoreEl.textContent = score;
+                
+                // 逐漸增加速度
+                if (score % 5 === 0) {
+                    ball.speed += 0.5;
+                    const magnitude = Math.sqrt(ball.dx * ball.dx + ball.dy * ball.dy);
+                    ball.dx = (ball.dx / magnitude) * ball.speed;
+                    ball.dy = (ball.dy / magnitude) * ball.speed;
+                }
+            }
+
+            // 球掉落
+            if (ball.y + ball.radius > canvas.height) {
+                gameRunning = false;
+                endGame();
+            }
+        }
+
+        // 清除畫布
+        function clear() {
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // 遊戲結束
+        function endGame() {
+            if (score > highScore) {
+                highScore = score;
+                highScoreEl.textContent = highScore;
+            }
+            finalScoreEl.textContent = score;
+            gameOverEl.style.display = 'block';
+        }
+
+        // 重新開始
+        function restartGame() {
+            score = 0;
+            scoreEl.textContent = score;
+            gameRunning = true;
+            
+            paddle.x = canvas.width / 2 - 60;
+            ball.x = canvas.width / 2;
+            ball.y = canvas.height / 2;
+            ball.speed = 5;
+            ball.dx = 5;
+            ball.dy = -5;
+            
+            gameOverEl.style.display = 'none';
+            gameLoop();
+        }
+
+        // 遊戲主循環
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            clear();
+            drawPaddle();
+            drawBall();
+            updatePaddle();
+            updateBall();
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // 啟動遊戲
+        gameLoop();
+    </script>
+</body>
+</html>
